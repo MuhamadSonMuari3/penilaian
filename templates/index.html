@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rekap Penilaian Mahasiswa</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { background-color: #f4f6f9; }
+    .score-input { width: 78px; text-align: center; }
+    .badge-grade { font-size: 0.9rem; min-width: 32px; }
+  </style>
+</head>
+<body>
+<div class="container-fluid py-4 px-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+    <div>
+      <h2 class="mb-0 fw-bold">Rekap Penilaian Mahasiswa</h2>
+      <small class="text-muted">Bobot: Tugas 10% • Quiz 0% • Kehadiran 20% • UTS 30% • UAS 40%</small>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <button class="btn btn-outline-primary" onclick="seedDefault()">Muat Data Awal (32 Mhs)</button>
+      <label class="btn btn-outline-secondary mb-0">
+        Import Nilai
+        <input type="file" id="importFile" accept=".csv,.xlsx" hidden onchange="importData(this, '/import')">
+      </label>
+      <label class="btn btn-outline-info mb-0">
+        Import Presensi
+        <input type="file" id="importPresensiFile" accept=".csv,.xlsx" hidden onchange="importData(this, '/import-presensi')">
+      </label>
+      <a href="/export" class="btn btn-success">Export Excel (.xlsx)</a>
+      <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addModal">+ Tambah Mahasiswa</button>
+      <a href="/logout" class="btn btn-outline-danger">Logout</a>
+    </div>
+  </div>
+
+  {% if db_error %}
+  <div class="alert alert-danger">
+    <strong>Koneksi MySQL Gagal:</strong> {{ db_error }}<br>
+    Pastikan MySQL berjalan, database <code>db_penilaian</code> sudah dibuat dari <code>schema.sql</code>, dan konfigurasi <code>.env</code> sudah sesuai.
+  </div>
+  {% endif %}
+
+  <div class="row g-3 mb-4">
+    <div class="col-md-3">
+      <div class="card shadow-sm border-0">
+        <div class="card-body">
+          <div class="text-muted small">Total Mahasiswa</div>
+          <div class="fs-3 fw-bold">{{ total }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="card shadow-sm border-0">
+        <div class="card-body">
+          <div class="text-muted small">Rata-rata Nilai Akhir</div>
+          <div class="fs-3 fw-bold">{{ rata_rata }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="card shadow-sm border-0">
+        <div class="card-body">
+          <div class="text-muted small mb-1">Distribusi Huruf</div>
+          <div class="d-flex gap-3 flex-wrap">
+            {% for h, jml in distribusi.items() %}
+            <span class="badge bg-dark fs-6">{{ h }}: {{ jml }}</span>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card shadow-sm border-0">
+    <div class="card-body">
+      <div class="mb-3">
+        <input type="text" id="searchInput" class="form-control" placeholder="Cari NIM atau Nama mahasiswa..." onkeyup="filterTable()">
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle" id="nilaiTable">
+          <thead class="table-dark">
+            <tr>
+              <th>No</th>
+              <th>NIM</th>
+              <th>Nama</th>
+              <th class="text-center">Tugas (10%)</th>
+              <th class="text-center">Quiz (0%)</th>
+              <th class="text-center">Kehadiran (20%)</th>
+              <th class="text-center">UTS (30%)</th>
+              <th class="text-center">UAS (40%)</th>
+              <th class="text-center">H/I/S/A</th>
+              <th class="text-center">Syarat UAS</th>
+              <th class="text-center">Nilai Akhir</th>
+              <th class="text-center">Huruf</th>
+              <th class="text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in rows %}
+            <tr data-id="{{ r.id }}">
+              <td>{{ loop.index }}</td>
+              <td>{{ r.nim }}</td>
+              <td class="fw-semibold">{{ r.nama }}</td>
+              <td class="text-center"><input type="number" step="0.01" min="0" max="100" class="form-control form-control-sm score-input mx-auto" name="tugas" value="{{ r.tugas }}"></td>
+              <td class="text-center"><input type="number" step="0.01" min="0" max="100" class="form-control form-control-sm score-input mx-auto" name="quiz" value="{{ r.quiz }}"></td>
+              <td class="text-center"><input type="number" step="0.01" min="0" max="100" class="form-control form-control-sm score-input mx-auto" name="kehadiran" value="{{ r.kehadiran }}"></td>
+              <td class="text-center"><input type="number" step="0.01" min="0" max="100" class="form-control form-control-sm score-input mx-auto" name="uts" value="{{ r.uts }}"></td>
+              <td class="text-center"><input type="number" step="0.01" min="0" max="100" class="form-control form-control-sm score-input mx-auto" name="uas" value="{{ r.uas }}"></td>
+              <td class="text-center small text-nowrap">{{ r.hadir }}/{{ r.izin }}/{{ r.sakit }}/{{ r.alpa }}</td>
+              <td class="text-center syarat-uas">
+                {% if r.syarat_uas == 'Memenuhi' %}
+                <span class="badge bg-success">Memenuhi</span>
+                {% else %}
+                <span class="badge bg-danger">Tidak Memenuhi</span>
+                {% endif %}
+              </td>
+              <td class="text-center fw-bold nilai-akhir">{{ r.nilai_akhir }}</td>
+              <td class="text-center"><span class="badge bg-primary badge-grade huruf">{{ r.huruf }}</span></td>
+              <td class="text-center text-nowrap">
+                <button class="btn btn-sm btn-primary" onclick="saveRow(this)">Simpan</button>
+                <button class="btn btn-sm btn-outline-danger" onclick="deleteRow(this)">Hapus</button>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="11" class="text-center text-muted py-4">Belum ada data mahasiswa. Klik <strong>Muat Data Awal (32 Mhs)</strong> atau import file Excel/CSV.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Tambah Mahasiswa -->
+<div class="modal fade" id="addModal" tabindex="-1">
+  <div class="modal-dialog">
+    <form class="modal-content" onsubmit="addStudent(event)">
+      <div class="modal-header">
+        <h5 class="modal-title">Tambah Mahasiswa</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-2"><label class="form-label">NIM</label><input name="nim" class="form-control" required></div>
+        <div class="mb-2"><label class="form-label">Nama</label><input name="nama" class="form-control" required></div>
+        <div class="row g-2">
+          <div class="col-6"><label class="form-label">Tugas (10%)</label><input name="tugas" type="number" step="0.01" min="0" max="100" value="0" class="form-control"></div>
+          <div class="col-6"><label class="form-label">Quiz (0%)</label><input name="quiz" type="number" step="0.01" min="0" max="100" value="0" class="form-control"></div>
+          <div class="col-4"><label class="form-label">Kehadiran (20%)</label><input name="kehadiran" type="number" step="0.01" min="0" max="100" value="0" class="form-control"></div>
+          <div class="col-4"><label class="form-label">UTS (30%)</label><input name="uts" type="number" step="0.01" min="0" max="100" value="0" class="form-control"></div>
+          <div class="col-4"><label class="form-label">UAS (40%)</label><input name="uas" type="number" step="0.01" min="0" max="100" value="0" class="form-control"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+        <button type="submit" class="btn btn-primary">Simpan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+async function saveRow(btn) {
+  const tr = btn.closest('tr');
+  const id = tr.dataset.id;
+  const payload = {
+    tugas: tr.querySelector('[name="tugas"]').value,
+    quiz: tr.querySelector('[name="quiz"]').value,
+    kehadiran: tr.querySelector('[name="kehadiran"]').value,
+    uts: tr.querySelector('[name="uts"]').value,
+    uas: tr.querySelector('[name="uas"]').value,
+  };
+  const res = await fetch(`/api/mahasiswa/${id}`, {
+    method: 'PUT',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok) return alert(data.error || 'Gagal menyimpan');
+  tr.querySelector('.nilai-akhir').textContent = data.nilai_akhir;
+  tr.querySelector('.huruf').textContent = data.huruf;
+  const syaratCell = tr.querySelector('.syarat-uas');
+  if (syaratCell && data.syarat_uas) {
+    syaratCell.innerHTML = data.syarat_uas === 'Memenuhi'
+      ? '<span class="badge bg-success">Memenuhi</span>'
+      : '<span class="badge bg-danger">Tidak Memenuhi</span>';
+  }
+}
+
+async function deleteRow(btn) {
+  if (!confirm('Hapus data mahasiswa ini?')) return;
+  const tr = btn.closest('tr');
+  const res = await fetch(`/api/mahasiswa/${tr.dataset.id}`, { method: 'DELETE' });
+  if (res.ok) location.reload();
+}
+
+async function addStudent(e) {
+  e.preventDefault();
+  const form = e.target;
+  const payload = Object.fromEntries(new FormData(form).entries());
+  const res = await fetch('/api/mahasiswa', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok) return alert(data.error || 'Gagal menambah');
+  location.reload();
+}
+
+async function seedDefault() {
+  const res = await fetch('/seed-default', { method: 'POST' });
+  const data = await res.json();
+  if (!res.ok) return alert(data.error || 'Gagal memuat data');
+  location.reload();
+}
+
+async function importData(input, endpoint) {
+  if (!input.files.length) return;
+  const fd = new FormData();
+  fd.append('file', input.files[0]);
+  const res = await fetch(endpoint, { method: 'POST', body: fd });
+  const data = await res.json();
+  if (!res.ok) return alert(data.error || 'Gagal import');
+  location.reload();
+}
+
+function filterTable() {
+  const q = document.getElementById('searchInput').value.toLowerCase();
+  document.querySelectorAll('#nilaiTable tbody tr[data-id]').forEach(tr => {
+    const text = tr.children[1].textContent + ' ' + tr.children[2].textContent;
+    tr.style.display = text.toLowerCase().includes(q) ? '' : 'none';
+  });
+}
+</script>
+</body>
+</html>
