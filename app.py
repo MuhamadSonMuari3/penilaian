@@ -29,13 +29,19 @@ def login_required(f):
 
 
 def get_db_connection():
-    return mysql.connector.connect(
-        host=os.getenv("MYSQL_HOST", "localhost"),
-        port=int(os.getenv("MYSQL_PORT", "3306")),
-        user=os.getenv("MYSQL_USER", "root"),
-        password=os.getenv("MYSQL_PASSWORD", ""),
-        database=os.getenv("MYSQL_DATABASE", "db_penilaian"),
-    )
+    host = os.getenv("MYSQL_HOST", "localhost")
+    ssl_env = os.getenv("MYSQL_SSL", "").lower()
+    use_ssl = ssl_env == "true" or (ssl_env != "false" and host not in ("localhost", "127.0.0.1"))
+    kwargs = {
+        "host": host,
+        "port": int(os.getenv("MYSQL_PORT", "3306")),
+        "user": os.getenv("MYSQL_USER", "root"),
+        "password": os.getenv("MYSQL_PASSWORD", ""),
+        "database": os.getenv("MYSQL_DATABASE", "db_penilaian"),
+    }
+    if use_ssl:
+        kwargs["ssl_disabled"] = False
+    return mysql.connector.connect(**kwargs)
 
 
 def hitung_nilai(tugas: float, quiz: float, kehadiran: float, uts: float, uas: float):
@@ -232,6 +238,42 @@ def hapus_mahasiswa(mhs_id):
         return jsonify({"deleted": True})
     except Error as e:
         return jsonify({"error": str(e)}), 400
+
+
+@app.route("/init-db", methods=["POST", "GET"])
+@login_required
+def init_db():
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS nilai_mahasiswa (
+              id INT AUTO_INCREMENT PRIMARY KEY,
+              nim VARCHAR(20) NOT NULL UNIQUE,
+              nama VARCHAR(150) NOT NULL,
+              tugas DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+              quiz DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+              kehadiran DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+              hadir INT NOT NULL DEFAULT 0,
+              izin INT NOT NULL DEFAULT 0,
+              sakit INT NOT NULL DEFAULT 0,
+              alpa INT NOT NULL DEFAULT 0,
+              syarat_uas VARCHAR(50) NOT NULL DEFAULT 'Tidak memenuhi syarat UAS',
+              uts DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+              uas DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+              nilai_akhir DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+              huruf VARCHAR(2) NOT NULL DEFAULT 'E',
+              updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.commit()
+        cursor.close()
+        conn.close()
+        return jsonify({"status": "ok", "message": "Tabel nilai_mahasiswa siap digunakan."})
+    except Error as e:
+        return jsonify({"error": str(e)}), 500
 
 
 @app.route("/seed-default", methods=["POST"])
